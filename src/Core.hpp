@@ -11,15 +11,21 @@ struct Patch {
  double master=0.12;
  uint32_t reset=0;
  static constexpr unsigned index(unsigned from,unsigned out,unsigned to,unsigned in) noexcept{return (((to*inputs+in)*slots+from)*outputs+out);}
- void connect(unsigned from,unsigned out,unsigned to,unsigned in,double gain=1) noexcept {gains[index(from,out,to,in)]=gain;}
+ void connect(unsigned from,unsigned out,unsigned to,unsigned in,double gain=1) noexcept {if(from<slots&&out<outputs&&to<slots&&in<inputs)gains[index(from,out,to,in)]=gain;}
+ // Schema 1 stored flat indices with two destination inputs.
+ static constexpr unsigned legacyIndex(unsigned old) noexcept {
+  unsigned out=old%2;old/=2;unsigned from=old%8;old/=8;unsigned in=old%2;unsigned to=old/2;
+  return index(from,out,to,in);
+ }
 };
 inline Patch sanitize(Patch p) noexcept {
  for(auto& m:p.modules){if(m.type>=registry.size())m=make("constant");
  if(static_cast<unsigned>(m.policy)>=static_cast<unsigned>(Policy::count))m.policy=Policy::propagate;
  const auto& d=registry[m.type];
  auto clamp=[](double x,Param a){return std::isfinite(x)?std::clamp(x,a.min,a.max):a.def;};
- m.params={clamp(m.params.p,d.p),clamp(m.params.q,d.q)};}
+ for(unsigned i=0;i<parameterCapacity;++i)m.params.at(i)=clamp(m.params.at(i),d.parameter(i));}
  for(auto& g:p.gains)g=std::isfinite(g)?std::clamp(g,-8.0,8.0):0;
+ for(unsigned t=0;t<slots;++t)for(unsigned i=registry[p.modules[t].type].inputCount;i<inputs;++i)for(unsigned f=0;f<slots;++f)for(unsigned o=0;o<outputs;++o)p.gains[Patch::index(f,o,t,i)]=0;
  p.left=std::min(p.left,slots-1);p.right=std::min(p.right,slots-1);
  p.master=std::isfinite(p.master)?std::clamp(p.master,0.0,0.5):0;
  return p;

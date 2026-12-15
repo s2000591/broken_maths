@@ -1,4 +1,6 @@
 # Development log
+## 2026-12-15 — 0.4 test lab
+Expanded descriptor capacity to four inputs and four parameters, with schema 1 migration and existing presets retained. Added six modules, six factory patches, undo/redo, bounded mutation, internal scope selection and active-route overview. Added regression tests and build identity metadata to standalone package. 0.3 CI succeeded; 0.4 verification pending.
 ## 2026-12-15 — 0.3 test lab
 Owner reports existing factory presets are acceptable; UI is rough. Added eight module types, six patches, extracted editor, resizable module cards, routing matrix styling/clear page, patch save/open, post-guard scope, per-slot exception counters and optional port names. Added registry, scope and concurrent mailbox tests. Existing factory bank and safety code unchanged. Build and visual/audio verification pending.
 ## 2026-12-15 — updater distribution

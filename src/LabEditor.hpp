@@ -7,15 +7,16 @@ namespace bm {
 class ScopeView final:public juce::Component{
 public:
  ScopeBuffer::Frame frame{};
+ bool raw=false;
  void paint(juce::Graphics& g)override{
   auto b=getLocalBounds().toFloat();
   g.setColour(juce::Colour(0xff202932));g.fillRoundedRectangle(b,5);
   g.setColour(juce::Colour(0xffd5e0e5));g.setFont(12.f);
-  g.drawText("03  /  POST-SAFETY STEREO SCOPE     L teal / R amber     scale +/-0.25",getLocalBounds().removeFromTop(20).reduced(8,0),juce::Justification::centredLeft);
+  g.drawText(raw?"03  /  INTERNAL TAP    signal teal / exception amber    display +/-1":"03  /  POST-SAFETY STEREO SCOPE     L teal / R amber     scale +/-0.25",getLocalBounds().removeFromTop(20).reduced(8,0),juce::Justification::centredLeft);
   auto plot=b.reduced(8);plot.removeFromTop(17);
   g.setColour(juce::Colour(0xff42515b));g.drawHorizontalLine(int(plot.getCentreY()),plot.getX(),plot.getRight());
   for(unsigned ch=0;ch<2;++ch){
-   juce::Path line;for(unsigned i=0;i<ScopeBuffer::length;++i){float x=plot.getX()+plot.getWidth()*float(i)/float(ScopeBuffer::length-1);float y=plot.getCentreY()-std::clamp(frame[ch][i]/0.25f,-1.f,1.f)*plot.getHeight()*0.5f;if(i==0)line.startNewSubPath(x,y);else line.lineTo(x,y);}
+   juce::Path line;for(unsigned i=0;i<ScopeBuffer::length;++i){float x=plot.getX()+plot.getWidth()*float(i)/float(ScopeBuffer::length-1);float y=plot.getCentreY()-std::clamp(frame[ch][i]/(raw?1.f:0.25f),-1.f,1.f)*plot.getHeight()*0.5f;if(i==0)line.startNewSubPath(x,y);else line.lineTo(x,y);}
    g.setColour(ch?juce::Colour(0xffdf9865).withAlpha(0.75f):juce::Colour(0xff63c2b5));g.strokePath(line,juce::PathStrokeType(1.f));
   }
  }
@@ -28,9 +29,10 @@ template<class Processor> class LabEditor final:public juce::AudioProcessorEdito
  static constexpr std::array<const char*,6> policies{"Propagate","Zero","Hold","Saturate","Noise","Reset"};
  std::array<juce::Slider,bm::slots*bm::slots> matrix;
  std::array<juce::Label,bm::slots> rows,cols;
- juce::ComboBox presets,sourcePort,destPort,left,right;
+ juce::ComboBox presets,sourcePort,destPort,left,right,paramPage,scopeSelect;
  juce::ToggleButton drone{"Drone"},panic{"PANIC / MUTE"};
- juce::TextButton reset{"Reset DSP"},save{"Save patch"},load{"Open patch"},clear{"Clear page"};
+ juce::TextButton reset{"Reset DSP"},save{"Save patch"},load{"Open patch"},clear{"Clear page"},undo{"Undo"},redo{"Redo"},mutate{"Mutate"};
+ juce::TextEditor routesView;
  juce::Label patchName,section1,section2;
  std::unique_ptr<juce::FileChooser> chooser;
  ScopeView scope;
@@ -39,6 +41,8 @@ template<class Processor> class LabEditor final:public juce::AudioProcessorEdito
  unsigned seen=0;
  bool refreshing=false;
  static void setupSlider(juce::Slider& s,double lo,double hi,double step){s.setSliderStyle(juce::Slider::LinearHorizontal);s.setTextBoxStyle(juce::Slider::TextBoxRight,false,64,20);s.setRange(lo,hi,step);}
+ unsigned pageBase()const{return paramPage.getSelectedId()==2?2u:0u;}
+ void bindGesture(juce::Slider& s){s.onDragStart=[this]{proc.beginGesture();};s.onDragEnd=[this]{proc.endGesture();};}
  unsigned fromPort()const{return unsigned(std::max(0,sourcePort.getSelectedId()-1));}
  unsigned toPort()const{return unsigned(std::max(0,destPort.getSelectedId()-1));}
  void refreshMatrix(const bm::Patch& p){
@@ -49,7 +53,8 @@ template<class Processor> class LabEditor final:public juce::AudioProcessorEdito
    cell.setColour(juce::Slider::trackColourId,g==0?juce::Colour(0xff303840):g<0?juce::Colour(0xffdf9865):juce::Colour(0xff63c2b5));
    auto from=juce::String(bm::registry[p.modules[f].type].name);
    const auto& d=bm::registry[p.modules[t].type];
-   cell.setTooltip(from+" "+(fromPort()==0?"Signal":"Exception")+" -> "+d.name+" / "+(toPort()==0?d.inputA:d.inputB));
+   cell.setEnabled(toPort()<d.inputCount);
+   cell.setTooltip(from+" "+(fromPort()==0?"Signal":"Exception")+" -> "+d.name+" / "+d.input(toPort()));
   }
   legend.setText("Columns: source  /  rows: target   |   "+juce::String(int(active))+" active on this page",juce::dontSendNotification);
  }
@@ -57,19 +62,30 @@ template<class Processor> class LabEditor final:public juce::AudioProcessorEdito
   refreshing=true;auto p=proc.snapshot();
   for(unsigned i=0;i<bm::slots;++i){auto& a=panels[i];auto& m=p.modules[i];auto& d=bm::registry[m.type];
    a.type.setSelectedId(int(m.type)+1,juce::dontSendNotification);a.policy.setSelectedId(int(m.policy)+1,juce::dontSendNotification);
-   a.pl.setText(d.p.name,juce::dontSendNotification);a.ql.setText(d.q.name,juce::dontSendNotification);
-   a.p.setEnabled(juce::String(d.p.name)!="Unused");a.q.setEnabled(juce::String(d.q.name)!="Unused");
-   a.type.setTooltip(juce::String("Input A: ")+d.inputA+" | Input B: "+d.inputB);
-   a.p.setRange(d.p.min,d.p.max,0);a.q.setRange(d.q.min,d.q.max,0);a.p.setValue(m.params.p,juce::dontSendNotification);a.q.setValue(m.params.q,juce::dontSendNotification);
+   unsigned b=pageBase();auto dp=d.parameter(b),dq=d.parameter(b+1);
+   a.pl.setText(dp.name,juce::dontSendNotification);a.ql.setText(dq.name,juce::dontSendNotification);
+   a.p.setEnabled(d.hasParameter(b));a.q.setEnabled(d.hasParameter(b+1));
+   juce::String tip;for(unsigned j=0;j<d.inputCount;++j)tip+=juce::String(char('A'+j))+": "+d.input(j)+"  ";
+   a.type.setTooltip(tip);
+   a.p.setRange(dp.min,dp.max,0);a.q.setRange(dq.min,dq.max,0);a.p.setValue(m.params.at(b),juce::dontSendNotification);a.q.setValue(m.params.at(b+1),juce::dontSendNotification);
   }
   master.setValue(p.master,juce::dontSendNotification);left.setSelectedId(int(p.left)+1,juce::dontSendNotification);right.setSelectedId(int(p.right)+1,juce::dontSendNotification);
-  refreshMatrix(p);seen=proc.version();refreshing=false;
+  refreshMatrix(p);
+  juce::String list;
+  for(unsigned t=0;t<bm::slots;++t)for(unsigned i=0;i<bm::inputs;++i)for(unsigned f=0;f<bm::slots;++f)for(unsigned o=0;o<bm::outputs;++o){
+   double g=p.gains[bm::Patch::index(f,o,t,i)];if(g==0)continue;
+   list+=juce::String(int(f+1))+" "+bm::registry[p.modules[f].type].name+(o?" [EX]":"")+" -> "+juce::String(int(t+1))+" "+bm::registry[p.modules[t].type].name+" / "+bm::registry[p.modules[t].type].input(i)+"  "+juce::String(g,2)+"\n";
+  }
+  if(list.isEmpty())list="No active routes";
+  if(routesView.getText()!=list)routesView.setText(list,false);
+  undo.setEnabled(proc.canUndo());redo.setEnabled(proc.canRedo());
+  seen=proc.version();refreshing=false;
  }
  void timerCallback()override{
   if(seen!=proc.version())refresh();
   drone.setToggleState(proc.isDrone(),juce::dontSendNotification);panic.setToggleState(proc.isPanic(),juce::dontSendNotification);
   for(unsigned i=0;i<bm::slots;++i){auto n=proc.slotEvents(i);panels[i].diag.setText(n?juce::String("EX ")+juce::String(static_cast<juce::int64>(n)):"",juce::dontSendNotification);}
-  scope.frame=proc.scopeFrame();scope.repaint();
+  scope.raw=scopeSelect.getSelectedId()>1;scope.frame=scope.raw?proc.rawScopeFrame():proc.scopeFrame();scope.repaint();
   monitor.setText("Peak "+juce::String(juce::Decibels::gainToDecibels(proc.peak(),-100.f),1)+" dBFS   |   Exceptions "+juce::String(static_cast<juce::int64>(proc.events())),juce::dontSendNotification);
  }
  void chooseFile(bool writing){
@@ -92,38 +108,46 @@ template<class Processor> class LabEditor final:public juce::AudioProcessorEdito
 public:
  explicit LabEditor(Processor& p):AudioProcessorEditor(p),proc(p){
   auto add=[this](juce::Component& c){addAndMakeVisible(c);};
-  for(auto* c:std::array<juce::Component*,21>{&title,&monitor,&legend,&masterLabel,&outLabel,&presets,&sourcePort,&destPort,&left,&right,&drone,&panic,&reset,&master,&save,&load,&clear,&patchName,&section1,&section2,&scope})add(*c);
+  for(auto* c:std::array<juce::Component*,27>{&title,&monitor,&legend,&masterLabel,&outLabel,&presets,&sourcePort,&destPort,&left,&right,&drone,&panic,&reset,&master,&save,&load,&clear,&patchName,&section1,&section2,&scope,&paramPage,&scopeSelect,&undo,&redo,&mutate,&routesView})add(*c);
   setColour(juce::Label::textColourId,juce::Colour(0xffd5e0e5));
   panic.setColour(juce::ToggleButton::textColourId,juce::Colour(0xffffad83));
   section1.setText("01  /  MODULE BANK",juce::dontSendNotification);section2.setText("02  /  ROUTING MATRIX",juce::dontSendNotification);
   patchName.setText("Current patch",juce::dontSendNotification);
   save.onClick=[this]{chooseFile(true);};load.onClick=[this]{chooseFile(false);};
+  undo.onClick=[this]{proc.undo();patchName.setText("Edited patch",juce::dontSendNotification);refresh();};
+  redo.onClick=[this]{proc.redo();patchName.setText("Edited patch",juce::dontSendNotification);refresh();};
+  mutate.onClick=[this]{proc.mutatePatch(uint32_t(juce::Random::getSystemRandom().nextInt()));patchName.setText("Mutated patch",juce::dontSendNotification);refresh();};
+  mutate.setTooltip("Small parameter and existing-route gain variations; Undo restores the previous patch.");
+  paramPage.addItem("Params 1-2",1);paramPage.addItem("Params 3-4",2);paramPage.setSelectedId(1);paramPage.onChange=[this]{refresh();};
+  scopeSelect.addItem("Output L/R",1);for(unsigned i=0;i<bm::slots;++i)scopeSelect.addItem("Slot "+juce::String(int(i+1)),int(i)+2);
+  scopeSelect.setSelectedId(1);scopeSelect.onChange=[this]{if(scopeSelect.getSelectedId()>1)proc.setScopeSlot(unsigned(scopeSelect.getSelectedId()-2));};
+  routesView.setMultiLine(true);routesView.setReadOnly(true);routesView.setScrollbarsShown(true);routesView.setFont(juce::Font(12.f));
   clear.onClick=[this]{proc.edit([&](auto& p){for(unsigned t=0;t<bm::slots;++t)for(unsigned f=0;f<bm::slots;++f)p.connect(f,fromPort(),t,toPort(),0);});refresh();};
-  title.setText("BROKEN MATHEMATICS  /  LAB 0.3",juce::dontSendNotification);title.setFont(juce::Font(20.f,juce::Font::bold));
+  title.setText("BROKEN MATHEMATICS  /  LAB 0.4",juce::dontSendNotification);title.setFont(juce::Font(20.f,juce::Font::bold));
   legend.setText("Routing: columns = source slot, rows = destination slot. Signed gain; 0 = disconnected.",juce::dontSendNotification);
   masterLabel.setText("Master",juce::dontSendNotification);outLabel.setText("Output L / R",juce::dontSendNotification);
   for(unsigned i=0;i<bm::names.size();++i)presets.addItem(bm::names[i],int(i)+1);
   presets.setTextWhenNothingSelected("Load factory patch");presets.onChange=[this]{int n=presets.getSelectedId();if(n>0){proc.loadPreset(unsigned(n-1));patchName.setText(bm::names[unsigned(n-1)],juce::dontSendNotification);refresh();presets.setSelectedId(0,juce::dontSendNotification);}};
-  sourcePort.addItem("Signal output",1);sourcePort.addItem("Exception output",2);destPort.addItem("Input A",1);destPort.addItem("Input B",2);
+  sourcePort.addItem("Signal output",1);sourcePort.addItem("Exception output",2);destPort.addItem("Input A",1);destPort.addItem("Input B",2);destPort.addItem("Input C",3);destPort.addItem("Input D",4);
   sourcePort.setSelectedId(1);destPort.setSelectedId(1);sourcePort.onChange=destPort.onChange=[this]{refresh();};
   for(unsigned i=0;i<bm::slots;++i){
    auto& a=panels[i];for(auto* c:std::array<juce::Component*,8>{&a.name,&a.type,&a.policy,&a.p,&a.q,&a.pl,&a.ql,&a.diag})add(*c);
    a.name.setText("SLOT "+juce::String(int(i+1)),juce::dontSendNotification);a.name.setColour(juce::Label::textColourId,juce::Colour(0xff8fd8cc));a.diag.setColour(juce::Label::textColourId,juce::Colour(0xffef9c64));a.diag.setJustificationType(juce::Justification::centredRight);
    for(unsigned k=0;k<bm::registry.size();++k)a.type.addItem(bm::registry[k].name,int(k)+1);
    for(unsigned k=0;k<policies.size();++k)a.policy.addItem(policies[k],int(k)+1);
-   setupSlider(a.p,0,1,0);setupSlider(a.q,0,1,0);
+   setupSlider(a.p,0,1,0);setupSlider(a.q,0,1,0);bindGesture(a.p);bindGesture(a.q);
    a.type.onChange=[this,i]{if(!refreshing){int k=panels[i].type.getSelectedId()-1;if(k>=0){proc.edit([&](auto& p){p.modules[i]=bm::make(bm::registry[unsigned(k)].id);});refresh();}}};
    a.policy.onChange=[this,i]{if(!refreshing)proc.edit([&](auto& p){p.modules[i].policy=static_cast<bm::Policy>(std::max(0,panels[i].policy.getSelectedId()-1));});};
-   a.p.onValueChange=[this,i]{if(!refreshing)proc.edit([&](auto& p){p.modules[i].params.p=panels[i].p.getValue();});};
-   a.q.onValueChange=[this,i]{if(!refreshing)proc.edit([&](auto& p){p.modules[i].params.q=panels[i].q.getValue();});};
+   a.p.onValueChange=[this,i]{if(!refreshing)proc.edit([&](auto& p){p.modules[i].params.at(pageBase())=panels[i].p.getValue();});};
+   a.q.onValueChange=[this,i]{if(!refreshing)proc.edit([&](auto& p){p.modules[i].params.at(pageBase()+1)=panels[i].q.getValue();});};
    add(rows[i]);add(cols[i]);rows[i].setText(juce::String(int(i+1)),juce::dontSendNotification);cols[i].setText(juce::String(int(i+1)),juce::dontSendNotification);cols[i].setJustificationType(juce::Justification::centred);
    left.addItem(juce::String(int(i+1)),int(i)+1);right.addItem(juce::String(int(i+1)),int(i)+1);
   }
   for(unsigned t=0;t<bm::slots;++t)for(unsigned f=0;f<bm::slots;++f){
-   auto& s=matrix[t*bm::slots+f];add(s);s.setSliderStyle(juce::Slider::LinearHorizontal);s.setTextBoxStyle(juce::Slider::TextBoxAbove,false,55,18);s.setRange(-8,8,0.01);s.setDoubleClickReturnValue(true,0);
+   auto& s=matrix[t*bm::slots+f];add(s);s.setSliderStyle(juce::Slider::LinearHorizontal);s.setTextBoxStyle(juce::Slider::TextBoxAbove,false,55,18);s.setRange(-8,8,0.01);s.setDoubleClickReturnValue(true,0);bindGesture(s);
    s.onValueChange=[this,t,f]{if(!refreshing)proc.edit([&](auto& p){p.connect(f,fromPort(),t,toPort(),matrix[t*bm::slots+f].getValue());});};
   }
-  setupSlider(master,0,0.5,0.001);master.onValueChange=[this]{if(!refreshing)proc.edit([&](auto& p){p.master=master.getValue();});};
+  setupSlider(master,0,0.5,0.001);bindGesture(master);master.onValueChange=[this]{if(!refreshing)proc.edit([&](auto& p){p.master=master.getValue();});};
   left.onChange=[this]{if(!refreshing)proc.edit([&](auto& p){p.left=unsigned(std::max(0,left.getSelectedId()-1));});};
   right.onChange=[this]{if(!refreshing)proc.edit([&](auto& p){p.right=unsigned(std::max(0,right.getSelectedId()-1));});};
   drone.onClick=[this]{proc.setDrone(drone.getToggleState());};panic.onClick=[this]{proc.setPanic(panic.getToggleState());};reset.onClick=[this]{proc.resetGraph();};
@@ -135,12 +159,12 @@ public:
  }
  void resized()override{
   auto a=getLocalBounds().reduced(12);auto bar=a.removeFromTop(34);
-  title.setBounds(bar.removeFromLeft(480));monitor.setBounds(bar);
+  title.setBounds(bar.removeFromLeft(390));undo.setBounds(bar.removeFromLeft(60).reduced(2));redo.setBounds(bar.removeFromLeft(60).reduced(2));mutate.setBounds(bar.removeFromLeft(85).reduced(2));monitor.setBounds(bar);
   bar=a.removeFromTop(32);presets.setBounds(bar.removeFromLeft(200).reduced(2));load.setBounds(bar.removeFromLeft(90).reduced(2));save.setBounds(bar.removeFromLeft(90).reduced(2));patchName.setBounds(bar.removeFromLeft(170));
   drone.setBounds(bar.removeFromLeft(80));panic.setBounds(bar.removeFromLeft(135));reset.setBounds(bar.removeFromLeft(100).reduced(2));masterLabel.setBounds(bar.removeFromLeft(50));master.setBounds(bar.reduced(2));
-  a.removeFromTop(6);auto bottom=a.removeFromBottom(115);scope.setBounds(bottom.reduced(2));
+  a.removeFromTop(6);auto bottom=a.removeFromBottom(115);auto rt=bottom.removeFromRight(bottom.getWidth()*36/100);routesView.setBounds(rt.reduced(3));auto sc=bottom.removeFromLeft(115);scopeSelect.setBounds(sc.removeFromTop(28).reduced(2));scope.setBounds(bottom.reduced(2));
   a.removeFromBottom(5);auto bank=a.removeFromLeft(a.getWidth()*46/100);a.removeFromLeft(12);
-  section1.setBounds(bank.removeFromTop(25));section2.setBounds(a.removeFromTop(25));
+  auto bankHead=bank.removeFromTop(25);paramPage.setBounds(bankHead.removeFromRight(112).reduced(1));section1.setBounds(bankHead);section2.setBounds(a.removeFromTop(25));
   int h=bank.getHeight()/4;
   for(unsigned i=0;i<bm::slots;++i){
    int w=bank.getWidth()/2;auto b=juce::Rectangle<int>(bank.getX()+int(i%2)*w,bank.getY()+int(i/2)*h,w,h).reduced(3);cards[i]=b;auto inner=b.reduced(7);auto& p=panels[i];

@@ -1,6 +1,7 @@
 #include "Presets.hpp"
 #include "Safety.hpp"
 #include "Telemetry.hpp"
+#include "PatchEdit.hpp"
 #include <thread>
 #include <catch2/catch_test_macros.hpp>
 #include <random>
@@ -60,4 +61,21 @@ TEST_CASE("Concurrent mailbox delivers coherent snapshots"){
  bool coherent=true;unsigned last=0;
  do{bm::Patch p;if(m.consume(p)){coherent&=p.reset>=last && p.master==double(p.reset);for(auto x:p.gains)coherent&=x==p.master;last=p.reset;}}while(!done.load(std::memory_order_acquire));
  writer.join();bm::Patch p;if(m.consume(p)){coherent&=p.reset>=last&&p.master==double(p.reset);last=p.reset;}REQUIRE(coherent);REQUIRE(last==19999);
+}
+
+TEST_CASE("Legacy route mapping preserves every source and destination"){
+ for(unsigned t=0;t<bm::slots;++t)for(unsigned i=0;i<2;++i)for(unsigned f=0;f<bm::slots;++f)for(unsigned o=0;o<2;++o)
+ REQUIRE(bm::Patch::legacyIndex(((t*2+i)*8+f)*2+o)==bm::Patch::index(f,o,t,i));
+}
+TEST_CASE("Four input routing and parameter metadata"){
+ bm::Patch p;for(unsigned i=0;i<4;++i){p.modules[i]=bm::make("constant");p.modules[i].params.p=i+1;}
+ p.modules[4]=bm::make("mix4");p.modules[4].params={1,2,3,4};
+ for(unsigned i=0;i<4;++i)p.connect(i,0,4,i);bm::Engine e;e.apply(p);e.tick({});REQUIRE(e.value(4)==30);
+ p.modules[4]=bm::make("add");p=bm::sanitize(p);REQUIRE(p.gains[bm::Patch::index(3,0,4,3)]==0);
+}
+TEST_CASE("Mutation deterministic, preserves topology and master, reversible"){
+ auto p=bm::preset(21),a=bm::mutate(p,77),b=bm::mutate(p,77);
+ REQUIRE(a.master==p.master);REQUIRE(a.gains==b.gains);
+ for(unsigned i=0;i<bm::routeCount;++i)REQUIRE((a.gains[i]==0)==(p.gains[i]==0));
+ bm::History h;h.record(p);REQUIRE(h.undo(a));REQUIRE(a.gains==p.gains);REQUIRE(h.redo(a));REQUIRE(a.gains==b.gains);
 }

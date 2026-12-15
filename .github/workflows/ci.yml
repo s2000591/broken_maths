@@ -35,6 +35,8 @@ jobs:
           if ($head -ne $env:GITHUB_SHA) { Write-Host 'Skipping superseded build'; exit 0 }
           $dir = 'build/BrokenMathematics_artefacts/Release/Standalone'
           if (-not (Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File)) { throw 'Standalone executable missing' }
+          $version = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(BrokenMathematics VERSION ([0-9.]+)').Groups[1].Value
+          @{ version = $version; commit = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID } | ConvertTo-Json | Set-Content -LiteralPath "$dir/build-info.json" -Encoding utf8
           Compress-Archive -Path "$dir/*" -DestinationPath Broken-Mathematics-Standalone-Windows-x64.zip -Force
           $notes = "Rolling experimental Windows test build. Built from commit $env:GITHUB_SHA. The continuous-test tag is a download channel, not the source revision of every binary. Unsigned prototype; start with low monitoring volume."
           gh release view continuous-test --repo $env:GITHUB_REPOSITORY *> $null

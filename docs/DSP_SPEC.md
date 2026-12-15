@@ -4,3 +4,6 @@ See SAFETY.md for host boundary. All samples processed in deterministic compiled
 
 ## New modules in 0.3
 Circle Map (iterated per sample), clocked Tent Map, bounded-order Chebyshev polynomial (recurrence, no input clamping), unsigned 16-bit Rotate (finite input, saturating signal-to-word conversion, shift 0–15), positive-edge Clock Divider, exponential asymmetric Slew, Singularity Scanner sin(phase/denominator), and clocked Residue Machine. Module event semantics unchanged. No promise of alias-free output.
+
+## New modules in 0.4
+Lorenz Flow: explicit Euler integration with bounded time step, sigma/rho/beta modulation and force. Coupled Maps: two clocked logistic maps with adjustable coupling and injection. Rational Shaper: sin of a rational function with quadratic denominator and phase input. Four-way Mixer: four signed gains. LFSR Machine: positive-edge Galois 16-bit shift register, bounded taps/seed and reset. Standard Map: clocked kicked rotor with momentum and angle injection. Raw nonfinite values remain possible and use existing policies. New module descriptors declare four inputs and four parameters; old module behavior preserved.

@@ -10,3 +10,5 @@
 
 - UI: clickable routing overview, source/destination names, search/filter module catalog, patch browser with tags, undo/redo, mutation with preview, per-module selectable scope and spectrum, exception timeline.
 - Architecture: per-descriptor stable parameter and port IDs; migrate schema 1; separate compile plan from mutable runtime, preserve state across graph edits and smooth route changes. Consider a UI-independent patch codec.
+
+- After 0.4: route modulation via explicit modulation source, typed event categories, stable per-port/parameter IDs and richer module state, graph cable visualization with selection, patch mutation strength and history labels, scope trigger/zoom and event timeline. Consider staged graph transitions and producer-side compilation for larger graphs.

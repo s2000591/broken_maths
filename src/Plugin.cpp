@@ -1,6 +1,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Presets.hpp"
 #include "Safety.hpp"
+#include "PatchEdit.hpp"
 #include "Telemetry.hpp"
 #include "LabEditor.hpp"
 #include <mutex>
@@ -8,17 +9,20 @@
 #include <cstdint>
 
 namespace {
-constexpr int schema=1;
+constexpr int schema=2;
 class Processor final : public juce::AudioProcessor {
  bm::Engine engine;
  bm::Mailbox mailbox;
  mutable std::mutex editMutex; // UI/state producers only; never acquired in processBlock
  bm::Patch patch=bm::preset(0);
+ bm::History history;
+ bool gesture=false,gestureRecorded=false;
  std::atomic<unsigned> revision{0};
  std::atomic<bool> drone{false}, panic{false};
  std::atomic<float> meter{0};
  std::atomic<uint64_t> eventCount{0};
- bm::ScopeBuffer scope;
+ bm::ScopeBuffer scope,rawScope;
+ std::atomic<unsigned> scopeSlot{0};
  std::array<std::atomic<uint64_t>,bm::slots> perSlot{};
  bm::Context context;
  std::array<bool,128> held{};
@@ -53,7 +57,14 @@ public:
  void changeProgramName(int,const juce::String&)override{}
  bm::Patch snapshot()const {std::lock_guard lock(editMutex);return patch;}
  unsigned version()const noexcept{return revision.load(std::memory_order_acquire);}
- template<class F> void edit(F f){std::lock_guard lock(editMutex);f(patch);publishLocked();}
+ void beginGesture(){std::lock_guard lock(editMutex);gesture=true;gestureRecorded=false;}
+ void endGesture(){std::lock_guard lock(editMutex);gesture=false;gestureRecorded=false;}
+ template<class F> void edit(F f){std::lock_guard lock(editMutex);if(!gesture||!gestureRecorded){history.record(patch);gestureRecorded=true;}f(patch);publishLocked();}
+ bool canUndo()const{std::lock_guard lock(editMutex);return history.canUndo();}
+ bool canRedo()const{std::lock_guard lock(editMutex);return history.canRedo();}
+ void undo(){std::lock_guard lock(editMutex);if(history.undo(patch))publishLocked();}
+ void redo(){std::lock_guard lock(editMutex);if(history.redo(patch))publishLocked();}
+ void mutatePatch(uint32_t seed){edit([seed](auto& p){p=bm::mutate(p,seed);});}
  void loadPreset(unsigned n){edit([n](auto& p){auto next=p.reset+1;p=bm::preset(n);p.reset=next;});}
  void resetGraph(){edit([](auto& p){++p.reset;});}
  bool isDrone()const noexcept{return drone.load();}
@@ -64,6 +75,8 @@ public:
  uint64_t events()const noexcept{return eventCount.load();}
  uint64_t slotEvents(unsigned i)const noexcept{return perSlot[i].load(std::memory_order_relaxed);}
  bm::ScopeBuffer::Frame scopeFrame()const noexcept{return scope.read();}
+ bm::ScopeBuffer::Frame rawScopeFrame()const noexcept{return rawScope.read();}
+ void setScopeSlot(unsigned i)noexcept{scopeSlot.store(std::min(i,bm::slots-1),std::memory_order_relaxed);}
  void prepareToPlay(double rate,int)override{
   context={};context.rate=std::isfinite(rate)&&rate>0?rate:48000;
   held.fill(false);recency.fill(0);serial=0;note=-1;guard.prepare(context.rate);
@@ -76,6 +89,7 @@ public:
   juce::ScopedNoDenormals noDenormals;
   bm::Patch next;if(mailbox.consume(next)){if(next.reset!=appliedReset){guard.patchChanged();appliedReset=next.reset;}engine.apply(next);}
   auto it=messages.begin();auto end=messages.end();float blockPeak=0;
+  const unsigned tap=scopeSlot.load(std::memory_order_relaxed);
   for(int i=0;i<buffer.getNumSamples();++i){
    while(it!=end&&(*it).samplePosition<=i){auto m=*it;midi(m.data,m.numBytes);++it;}
    bool muted=panic.load(std::memory_order_relaxed);
@@ -83,6 +97,8 @@ public:
    auto a=engine.render(context,muted);
    double g=guard.gain(context.gate>0,muted);
    scope.push(bm::OutputGuard::sample(a[0],g),bm::OutputGuard::sample(a[1],g));
+   // Display transform only: never feeds raw signals to audio output.
+   double raw=engine.value(tap);rawScope.push(std::isfinite(raw)?float(std::clamp(raw,-1.0,1.0)):0.f,float(engine.value(tap,1)));
    for(int c=0;c<buffer.getNumChannels();++c){
     float y=bm::OutputGuard::sample(a[unsigned(c)&1],g);
     buffer.setSample(c,i,y);blockPeak=std::max(blockPeak,std::abs(y));
@@ -97,22 +113,24 @@ public:
   auto p=snapshot();juce::XmlElement x("BrokenMathematics");x.setAttribute("schema",schema);
   x.setAttribute("left",int(p.left));x.setAttribute("right",int(p.right));x.setAttribute("master",p.master);
   // Drone and panic intentionally not restored: opening a session should not enable unattended audio.
-  for(unsigned i=0;i<bm::slots;++i){auto* m=x.createNewChildElement("Module");m->setAttribute("slot",int(i));m->setAttribute("type",bm::registry[p.modules[i].type].id);m->setAttribute("policy",int(p.modules[i].policy));m->setAttribute("p",p.modules[i].params.p);m->setAttribute("q",p.modules[i].params.q);}
+  for(unsigned i=0;i<bm::slots;++i){auto* m=x.createNewChildElement("Module");m->setAttribute("slot",int(i));m->setAttribute("type",bm::registry[p.modules[i].type].id);m->setAttribute("policy",int(p.modules[i].policy));m->setAttribute("p",p.modules[i].params.p);m->setAttribute("q",p.modules[i].params.q);m->setAttribute("r",p.modules[i].params.r);m->setAttribute("s",p.modules[i].params.s);}
   for(unsigned i=0;i<bm::routeCount;++i)if(p.gains[i]!=0){auto* r=x.createNewChildElement("Route");r->setAttribute("index",int(i));r->setAttribute("gain",p.gains[i]);}
   copyXmlToBinary(x,b);
  }
  void setStateInformation(const void* data,int bytes)override{restorePatch(data,bytes,true);}
  bool restorePatch(const void* data,int bytes,bool host){
   if(bytes<=0||bytes>1024*1024)return false;
-  auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("BrokenMathematics")||x->getIntAttribute("schema")!=schema)return false;
+  auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("BrokenMathematics"))return false;
+  int fileSchema=x->getIntAttribute("schema");if(fileSchema!=1&&fileSchema!=schema)return false;
   bm::Patch p;for(auto& m:p.modules)m=bm::make("constant");
   p.left=unsigned(x->getIntAttribute("left"));p.right=unsigned(x->getIntAttribute("right"));p.master=x->getDoubleAttribute("master",0.12);
   for(auto* child=x->getFirstChildElement();child;child=child->getNextElement()){
    if(child->hasTagName("Module")){int i=child->getIntAttribute("slot",-1);if(i<0||i>=int(bm::slots))continue;
-    auto id=child->getStringAttribute("type").toStdString();if(id!=bm::registry[bm::kind(id)].id)return false;auto m=bm::make(id);m.policy=static_cast<bm::Policy>(child->getIntAttribute("policy"));m.params={child->getDoubleAttribute("p"),child->getDoubleAttribute("q")};p.modules[unsigned(i)]=m;
-   }else if(child->hasTagName("Route")){int i=child->getIntAttribute("index",-1);if(i>=0&&i<int(bm::routeCount))p.gains[unsigned(i)]=child->getDoubleAttribute("gain");}
+    auto id=child->getStringAttribute("type").toStdString();if(id!=bm::registry[bm::kind(id)].id)return false;auto m=bm::make(id);m.policy=static_cast<bm::Policy>(child->getIntAttribute("policy"));m.params={child->getDoubleAttribute("p",m.params.p),child->getDoubleAttribute("q",m.params.q),child->getDoubleAttribute("r",m.params.r),child->getDoubleAttribute("s",m.params.s)};p.modules[unsigned(i)]=m;
+   }else if(child->hasTagName("Route")){int i=child->getIntAttribute("index",-1);if(i>=0&&i<(fileSchema==1?256:int(bm::routeCount)))p.gains[fileSchema==1?bm::Patch::legacyIndex(unsigned(i)):unsigned(i)]=child->getDoubleAttribute("gain");}
   }
-  if(host)drone.store(false);edit([&](auto& old){p.reset=old.reset+1;old=p;});return true;
+  if(host){drone.store(false);std::lock_guard lock(editMutex);history.clear();gesture=false;gestureRecorded=false;p.reset=patch.reset+1;patch=p;publishLocked();}
+  else edit([&](auto& old){p.reset=old.reset+1;old=p;});return true;
  }
 };
 juce::AudioProcessorEditor* Processor::createEditor(){return new bm::LabEditor<Processor>(*this);}

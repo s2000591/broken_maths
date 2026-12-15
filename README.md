@@ -1,8 +1,8 @@
 # Broken Mathematics
 Experimental monophonic modular mathematical instrument. Public source repository; licensing and distribution terms undecided. Instrument first; effect later.
 
-## Test lab 0.3
-Windows x64 Standalone and VST3. After a successful main build and publishing step, download the [rolling Standalone ZIP](https://github.com/s2000591/broken_maths/releases/download/continuous-test/Broken-Mathematics-Standalone-Windows-x64.zip) without signing in. The Actions artifact still includes both formats. Start with physical monitoring volume low. Drone is off by default; enable to hear the current patch without MIDI. Startup and unmute ramp takes five seconds from first active MIDI gate or Drone. Panic immediately mutes audio. 29 module types, 16 factory patches, resizable module-card editor, per-slot exception counts, post-safety stereo scope and patch file save/open (.bmpatch). See [testing](docs/TESTING.md) and [safety](docs/SAFETY.md).
+## Test lab 0.4
+Windows x64 Standalone and VST3. After a successful main build and publishing step, download the [rolling Standalone ZIP](https://github.com/s2000591/broken_maths/releases/download/continuous-test/Broken-Mathematics-Standalone-Windows-x64.zip) without signing in. The Actions artifact still includes both formats. Start with physical monitoring volume low. Drone is off by default; enable to hear the current patch without MIDI. Startup and unmute ramp takes five seconds from first active MIDI gate or Drone. Panic immediately mutes audio. 35 module types, 22 factory patches, resizable module-card editor, per-slot exception counts, post-safety stereo scope and patch file save/open (.bmpatch), undo/redo, bounded mutation, internal scope taps and active-route overview. See [testing](docs/TESTING.md) and [safety](docs/SAFETY.md).
 
 Build: `cmake -S . -B build -A x64`, then `cmake --build build --config Release`, then `ctest --test-dir build -C Release --output-on-failure`. Use `-DBM_PLUGIN=OFF` for core-only tests.
 
