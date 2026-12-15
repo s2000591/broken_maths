@@ -5,6 +5,11 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: broken-maths-build-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - run: cmake -S . -B build -A x64
@@ -18,3 +23,27 @@ jobs:
             build/BrokenMathematics_artefacts/Release/VST3/
           if-no-files-found: error
           retention-days: 7
+      - name: Publish rolling standalone test prerelease
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $remote = git ls-remote origin refs/heads/main
+          if ($LASTEXITCODE -ne 0 -or -not $remote) { throw 'Cannot verify main head' }
+          $head = ($remote -split '\s+')[0]
+          if ($head -ne $env:GITHUB_SHA) { Write-Host 'Skipping superseded build'; exit 0 }
+          $dir = 'build/BrokenMathematics_artefacts/Release/Standalone'
+          if (-not (Get-ChildItem -LiteralPath $dir -Filter '*.exe' -File)) { throw 'Standalone executable missing' }
+          Compress-Archive -Path "$dir/*" -DestinationPath Broken-Mathematics-Standalone-Windows-x64.zip -Force
+          $notes = "Rolling experimental Windows test build. Built from commit $env:GITHUB_SHA. The continuous-test tag is a download channel, not the source revision of every binary. Unsigned prototype; start with low monitoring volume."
+          gh release view continuous-test --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create continuous-test Broken-Mathematics-Standalone-Windows-x64.zip --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "Continuous Windows test build" --notes $notes
+            if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
+          } else {
+            gh release upload continuous-test Broken-Mathematics-Standalone-Windows-x64.zip --repo $env:GITHUB_REPOSITORY --clobber
+            if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+            gh release edit continuous-test --repo $env:GITHUB_REPOSITORY --notes $notes --prerelease
+            if ($LASTEXITCODE -ne 0) { throw 'Release notes update failed' }
+          }
