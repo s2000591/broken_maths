@@ -12,3 +12,6 @@ Download the rolling Standalone ZIP from Releases once publishing succeeds; no l
 - Staircase FM: quantized phase modulation.
 - Sampled Chaos: clocked chaotic sample/hold and phase modulation.
 Report preset, sample rate, format, exact edits, sound, exception count and any instability. Do not test loud.
+
+## 0.3 additions
+Save patch / Open patch writes or reads a .bmpatch file (same binary XML as session state). Loading a file leaves Drone as currently set; host restore disables it. Scope shows final stereo samples, decimated 4:1; not a precise measurement tool. EX counters on individual cards help locate nonfinite values. Matrix gain color teal positive, amber negative; clear page clears only selected output/input port page. Resize editor if needed. New patches: Circle Interference (circle-map AM), Tent Transmissions (smoothed tent-map phase modulation), Polynomial Organ (Chebyshev stereo), Bit Rotation (variable bit shift), Residue Clockwork (clock division and residue sequence), Singularity Sweep (oscillator phase divided by swept denominator). Report layout problems, exact patch, edits and audio behavior.

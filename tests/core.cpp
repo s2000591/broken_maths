@@ -1,5 +1,7 @@
 #include "Presets.hpp"
 #include "Safety.hpp"
+#include "Telemetry.hpp"
+#include <thread>
 #include <catch2/catch_test_macros.hpp>
 #include <random>
 TEST_CASE("Nonfinite policy and event port"){
@@ -43,4 +45,19 @@ TEST_CASE("Startup waits for first gate, ramps five seconds, panic rearms"){
  REQUIRE(bm::OutputGuard::sample(100,1)==0.25f);
  REQUIRE(bm::OutputGuard::sample(-100,1)==-0.25f);
  REQUIRE(bm::OutputGuard::sample(1,0)==0);
+}
+
+TEST_CASE("Scope ring returns chronological samples"){
+ bm::ScopeBuffer b;
+ for(unsigned i=0;i<bm::ScopeBuffer::length+3;++i)for(int j=0;j<4;++j)b.push(float(i),-float(i));
+ auto f=b.read();REQUIRE(f[0][0]==3);REQUIRE(f[0].back()==float(bm::ScopeBuffer::length+2));REQUIRE(f[1].back()==-f[0].back());
+}
+TEST_CASE("Registry ids unique and new modules bounded at host"){
+ for(unsigned i=0;i<bm::registry.size();++i){REQUIRE(bm::kind(bm::registry[i].id)==i);auto m=bm::make(bm::registry[i].id);REQUIRE(m.type==i);}
+}
+TEST_CASE("Concurrent mailbox delivers coherent snapshots"){
+ bm::Mailbox m;std::atomic<bool> done=false;std::thread writer([&]{for(unsigned i=1;i<20000;++i){bm::Patch p;p.reset=i;p.master=double(i);p.gains.fill(double(i));m.publish(p);}done.store(true,std::memory_order_release);});
+ bool coherent=true;unsigned last=0;
+ do{bm::Patch p;if(m.consume(p)){coherent&=p.reset>=last && p.master==double(p.reset);for(auto x:p.gains)coherent&=x==p.master;last=p.reset;}}while(!done.load(std::memory_order_acquire));
+ writer.join();bm::Patch p;if(m.consume(p)){coherent&=p.reset>=last&&p.master==double(p.reset);last=p.reset;}REQUIRE(coherent);REQUIRE(last==19999);
 }

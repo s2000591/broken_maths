@@ -7,3 +7,6 @@
 - Standalone patch library/import/export, randomize/mutate with undo, safe transition audition.
 - External input effect build, gate and MIDI strategy.
 - Explore musical usefulness before committing to a fixed module taxonomy.
+
+- UI: clickable routing overview, source/destination names, search/filter module catalog, patch browser with tags, undo/redo, mutation with preview, per-module selectable scope and spectrum, exception timeline.
+- Architecture: per-descriptor stable parameter and port IDs; migrate schema 1; separate compile plan from mutable runtime, preserve state across graph edits and smooth route changes. Consider a UI-independent patch codec.

@@ -1,4 +1,6 @@
 # Development log
+## 2026-12-15 — 0.3 test lab
+Owner reports existing factory presets are acceptable; UI is rough. Added eight module types, six patches, extracted editor, resizable module cards, routing matrix styling/clear page, patch save/open, post-guard scope, per-slot exception counters and optional port names. Added registry, scope and concurrent mailbox tests. Existing factory bank and safety code unchanged. Build and visual/audio verification pending.
 ## 2026-12-15 — updater distribution
 Run 49502854281 completed successfully and produced the Windows artifact. Added automatic rolling prerelease Standalone ZIP publication after successful main CI, so the updater can use a public direct HTTPS URL without GitHub CLI. Publication verification pending; no DSP changes.
 ## 2026-12-15 — safety refinement

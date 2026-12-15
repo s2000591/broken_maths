@@ -20,7 +20,7 @@ struct State {
 struct Params {double p=0,q=0;};
 using Fn=double(*)(State&,In,Params,const Context&) noexcept;
 struct Param {const char* name; double min,max,def;};
-struct Descriptor {const char* id;const char* name;Param p,q;Fn tick;};
+struct Descriptor {const char* id;const char* name;Param p,q;Fn tick; const char* inputA="A"; const char* inputB="B";};
 inline double nan() noexcept {return std::numeric_limits<double>::quiet_NaN();}
 inline double phase(double x) noexcept {return x-std::floor(x);}
 inline constexpr Param unused{"Unused",0,1,0};
@@ -45,7 +45,15 @@ inline const std::array registry{
  Descriptor{"compare","Comparator",{"Threshold",-4,4,0},unused,[](State&,In a,Params p,const Context&) noexcept{return a[0]>a[1]+p.p?1.0:0.0;}},
  Descriptor{"xor","16-bit XOR",{"Drive",0,8,1},unused,[](State&,In a,Params p,const Context&) noexcept{if(!std::isfinite(a[0])||!std::isfinite(a[1]))return nan();auto cv=[p](double v){return uint32_t((std::clamp(v*p.p,-1.0,1.0)+1)*32767.5);};return double(cv(a[0])^cv(a[1]))/32767.5-1;}},
  Descriptor{"event","Exception Decay",{"Decay ms",1,2000,50},unused,[](State& s,In a,Params p,const Context& c) noexcept{s.x=a[0]>0?1:s.x*std::exp(-1000/(p.p*c.rate));return s.x;}},
- Descriptor{"external","External Audio",{"Channel",0,1,0},unused,[](State&,In,Params p,const Context& c) noexcept{return p.p<0.5?c.externalL:c.externalR;}}
+ Descriptor{"external","External Audio",{"Channel",0,1,0},unused,[](State&,In,Params p,const Context& c) noexcept{return p.p<0.5?c.externalL:c.externalR;}},
+ Descriptor{"circle","Circle Map",{"Omega",0,1,0.2},{"Coupling",0,8,2.4},[](State& s,In a,Params p,const Context&) noexcept{s.x=phase(s.x+p.p+a[0]-p.q/(2*std::numbers::pi)*std::sin(2*std::numbers::pi*s.x)+a[1]);return 2*s.x-1;},"Omega mod","Phase offset"},
+ Descriptor{"tent","Tent Map",{"Slope",0,3,1.98},{"Rate Hz",1,24000,1800},[](State& s,In a,Params p,const Context& c) noexcept{s.z+=std::clamp(p.q/c.rate,0.0,1.0);if(s.z>=1){s.z-=1;s.x=(p.p+a[0])*(s.x<0.5?s.x:1-s.x)+a[1];}return 2*s.x-1;},"Slope mod","State injection"},
+ Descriptor{"chebyshev","Chebyshev",{"Order",1,16,5},{"Drive",0,4,1},[](State&,In a,Params p,const Context&) noexcept{double x=a[0]*p.q+a[1];double u=1,v=x;unsigned n=unsigned(std::round(p.p));for(unsigned i=1;i<n;++i){double next=2*x*v-u;u=v;v=next;}return v;},"Signal","Bias"},
+ Descriptor{"rotate","16-bit Rotate",{"Bits",0,15,3},{"Drive",0,8,1},[](State&,In a,Params p,const Context&) noexcept{if(!std::isfinite(a[0])||!std::isfinite(a[1]))return nan();uint32_t x=uint32_t((std::clamp(a[0]*p.q,-1.0,1.0)+1)*32767.5);unsigned n=unsigned(std::clamp(std::round(p.p+a[1]),0.0,15.0));return double(((x<<n)|(x>>(16-n)))&65535u)/32767.5-1;},"Signal","Rotation mod"},
+ Descriptor{"clockdivide","Clock Divider",{"Division",1,32,4},unused,[](State& s,In a,Params p,const Context&) noexcept{if(a[1]>0)s.z=0;bool edge=a[0]>0&&s.y<=0;s.y=a[0];if(edge){s.z+=1;if(s.z>=std::round(p.p)){s.z=0;return 1.0;}}return 0.0;},"Clock","Reset"},
+ Descriptor{"slew","Slew",{"Rise ms",0.05,2000,5},{"Fall ms",0.05,2000,80},[](State& s,In a,Params p,const Context& c) noexcept{double target=a[0]+a[1];double t=target>s.x?p.p:p.q;s.x+=(target-s.x)*(-std::expm1(-1000/(t*c.rate)));return s.x;},"Target","Offset"},
+ Descriptor{"singularity","Singularity Scanner",{"Bias",-2,2,0},{"Scale",0,4,1},[](State&,In a,Params p,const Context&) noexcept{return p.q*std::sin(a[0]/(a[1]+p.p));},"Phase","Denominator"},
+ Descriptor{"residue","Residue Machine",{"Modulus",2,257,17},{"Multiplier",1,256,7},[](State& s,In a,Params p,const Context&) noexcept{if(!std::isfinite(a[0])||!std::isfinite(a[1]))return nan();if(a[1]>0)s.x=1;else if(a[0]>0&&s.y<=0)s.x=std::fmod(std::round(s.x*p.q)+1,std::round(p.p));s.y=a[0];return 2*s.x/(std::round(p.p)-1)-1;},"Clock","Reset"}
 };
 inline unsigned kind(std::string_view id) noexcept {for(unsigned i=0;i<registry.size();++i)if(id==registry[i].id)return i;return 0;}
 struct ModuleConfig {unsigned type=0;Policy policy=Policy::propagate;Params params{};};

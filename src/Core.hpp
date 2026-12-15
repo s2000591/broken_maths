@@ -84,6 +84,7 @@ public:
    values[t]=bm::tick(state[t],patch.modules[t],a,c);}
  }
  double value(unsigned slot,unsigned port=0)const noexcept{return values[slot][port];}
+ uint64_t slotEvents(unsigned slot)const noexcept{return state[slot].events;}
  uint64_t events()const noexcept{uint64_t n=0;for(auto& s:state)n+=s.events;return n;}
  static double finiteBound(double x) noexcept{return std::isfinite(x)?std::clamp(x,-8.0,8.0):0;}
  std::array<float,2> render(const Context& c,bool mute=false) noexcept {

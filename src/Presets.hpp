@@ -1,7 +1,7 @@
 #pragma once
 #include "Core.hpp"
 namespace bm {
-inline constexpr std::array names{"Reference Sine","Logistic Radio","Broken Division","Exception Telegraph","Folded Geometry","Henon Dust","XOR Transmission","Feedback Arithmetic","Staircase FM","Sampled Chaos"};
+inline constexpr std::array names{"Reference Sine","Logistic Radio","Broken Division","Exception Telegraph","Folded Geometry","Henon Dust","XOR Transmission","Feedback Arithmetic","Staircase FM","Sampled Chaos","Circle Interference","Tent Transmissions","Polynomial Organ","Bit Rotation","Residue Clockwork","Singularity Sweep"};
 inline Patch preset(unsigned n) noexcept {
  Patch p;for(auto& m:p.modules)m=make("constant");
  auto set=[&](unsigned i,const char* id,double a,double b=0){p.modules[i]=make(id);p.modules[i].params={a,b};};
@@ -17,6 +17,12 @@ inline Patch preset(unsigned n) noexcept {
  case 7:set(2,"add",0);set(3,"fold",1.7);wire(1,2);wire(3,2,1,0.82);wire(2,3);p.left=p.right=3;break;
  case 8:set(2,"sine",37,0);set(3,"quantize",5);wire(2,3);wire(3,1,1,2.2);p.left=p.right=1;break;
  case 9:set(2,"logistic",3.98,1900);set(3,"sine",420,0);set(4,"hold",0);wire(2,4);wire(3,4,1);wire(4,1,1,0.8);p.left=1;p.right=4;break;
+ case 10:set(2,"circle",0.21,2.7);set(3,"multiply",1,0);wire(1,3);wire(2,3,1);p.left=3;p.right=2;break;
+ case 11:set(2,"tent",1.98,1800);set(3,"slew",0.2,0.8);wire(2,3);wire(3,1,1,0.6);p.left=1;p.right=3;break;
+ case 12:set(2,"chebyshev",5,0.95);wire(1,2);set(3,"chebyshev",7,0.95);wire(1,3);p.left=2;p.right=3;break;
+ case 13:set(2,"sine",2,0);set(3,"rotate",4,1);wire(1,3);wire(2,3,1,4);p.left=3;p.right=1;break;
+ case 14:set(2,"sine",680,0);set(3,"clockdivide",4);wire(2,3);set(4,"residue",17,7);wire(3,4);wire(4,1,1,0.6);p.left=1;p.right=4;break;
+ case 15:set(2,"sine",13,0);set(3,"singularity",0.02,1);wire(1,3);wire(2,3,1);p.modules[3].policy=Policy::hold;p.left=p.right=3;break;
  default:break;
  }
  return sanitize(p);
