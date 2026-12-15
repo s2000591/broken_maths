@@ -1,4 +1,6 @@
 # Development log
+## 2026-12-15 — updater distribution
+Run 49502854281 completed successfully and produced the Windows artifact. Added automatic rolling prerelease Standalone ZIP publication after successful main CI, so the updater can use a public direct HTTPS URL without GitHub CLI. Publication verification pending; no DSP changes.
 ## 2026-12-15 — safety refinement
 Extracted final OutputGuard for direct unit testing; startup ramp is armed until first active gate, including Drone after idle, and Panic rearms it. Added ramp, cap and nonfinite tests. Verification pending.
 ## 2026-12-15 — 0.2 test lab
