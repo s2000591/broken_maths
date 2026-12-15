@@ -1,0 +1,2 @@
+# Development rules
+Read docs/DESIGN.md, ARCHITECTURE.md, DSP_SPEC.md and STATUS.md before changing code. Keep design flexible; distinguish implemented features from plans. Update STATUS and CHANGELOG for each substantive change, IDEAS for proposals, architecture/spec for changed decisions. Preserve internal nonfinite behavior and safe host boundary. No allocations or locks on audio thread. Add tests for DSP changes. Do not claim tests passed without evidence. Do not choose a distribution license without owner approval.

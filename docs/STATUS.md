@@ -1,0 +1,4 @@
+# Status
+Initial prototype: fixed eight slots, two inputs and one output per module, weighted routes with one-sample delay, oscillator/constant/add/multiply/divide/logistic modules, basic exception counter and output guard. Instrument adapter uses a fixed demonstration patch and monophonic MIDI gate. No editable matrix, patch persistence, full module catalog, event routing or effect target yet. Build verification pending.
+Next: compile/test, module registry and patch model, safe graph handoff, editable routing UI, patch persistence, more modules and exception policies, effect adapter.
+Update this file and CHANGELOG.md with every substantive change; record speculative ideas in IDEAS.md and architectural decisions in ARCHITECTURE.md.
