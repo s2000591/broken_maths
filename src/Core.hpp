@@ -58,6 +58,7 @@ class Engine {
  std::array<unsigned,slots> order{},counts{};
  std::array<std::array<Edge,slots*inputs*outputs>,slots> edges{};
  std::array<double,2> dcIn{},dcOut{};
+ std::array<In,slots> lastInputs{};
  double level=0;
  bool initialized=false;
  void compile() noexcept {
@@ -97,8 +98,9 @@ public:
   for(auto t:order){In a{};for(unsigned n=0;n<counts[t];++n){const auto& e=edges[t][n];double g=e.gain;
     if(e.mod.depth!=0){g+=e.mod.depth*previous[e.mod.slot][e.mod.port];if(std::isfinite(g))g=std::clamp(g,-8.0,8.0);}
     if(g!=0)a[e.in]+=(e.delayed?previous:values)[e.from][e.out]*g;}
-   values[t]=bm::tick(state[t],patch.modules[t],a,c);}
+   lastInputs[t]=a;values[t]=bm::tick(state[t],patch.modules[t],a,c);}
  }
+ double inputValue(unsigned slot,unsigned port)const noexcept{return lastInputs[slot][port];}
  double value(unsigned slot,unsigned port=0)const noexcept{return values[slot][port];}
  uint64_t slotEvents(unsigned slot)const noexcept{return state[slot].events;}
  uint64_t events()const noexcept{uint64_t n=0;for(auto& s:state)n+=s.events;return n;}

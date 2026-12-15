@@ -2,6 +2,7 @@
 #include "Safety.hpp"
 #include "Telemetry.hpp"
 #include "PatchEdit.hpp"
+#include "ModuleGuide.hpp"
 #include <thread>
 #include <catch2/catch_test_macros.hpp>
 #include <random>
@@ -92,4 +93,17 @@ TEST_CASE("Exception pulse can switch a route without a base gain"){
 TEST_CASE("Modulation invalid source and narrow ports sanitized"){
  bm::Patch p;p.modulation[0]={99,0,1};p.modules[1]=bm::make("add");p.modulate(0,0,1,3,0,0,1);
  p=bm::sanitize(p);REQUIRE(p.modulation[0].depth==0);REQUIRE_FALSE(p.active(bm::Patch::index(0,0,1,3)));
+}
+
+TEST_CASE("Guide IDs and input masks match registry order"){
+ for(unsigned i=0;i<bm::registry.size();++i){REQUIRE(std::string_view(bm::guide(i).id)==bm::registry[i].id);REQUIRE((bm::guide(i).used>>bm::registry[i].inputCount)==0);}
+}
+TEST_CASE("Reachability includes modulator and ignores unused input"){
+ bm::Patch p;p.modules[2]=bm::make("add");p.modules[3]=bm::make("constant");p.left=p.right=2;
+ p.connect(0,0,2,0,1);p.modulate(0,0,2,0,1,1,0.5);p.connect(4,0,3,0);
+ auto a=bm::analyze(p);REQUIRE(a.reachable[0]);REQUIRE(a.reachable[1]);REQUIRE(a.reachable[2]);REQUIRE_FALSE(a.reachable[3]);REQUIRE_FALSE(a.reachable[4]);REQUIRE(a.relevant[bm::Patch::index(0,0,2,0)]);
+ p.connect(4,0,2,1,1);p.modules[2]=bm::make("log");a=bm::analyze(p);REQUIRE_FALSE(a.reachable[4]);
+}
+TEST_CASE("Examples are finite at output and preserve selected module"){
+ for(unsigned i=0;i<bm::registry.size();++i){auto p=bm::example(i);REQUIRE(p.modules[5].type==i);bm::Engine e;e.apply(p);bm::Context c;c.gate=1;for(int j=0;j<1000;++j)for(float x:e.render(c)){REQUIRE(std::isfinite(x));REQUIRE(std::abs(x)<=0.5f);}}
 }

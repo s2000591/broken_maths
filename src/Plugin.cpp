@@ -2,6 +2,7 @@
 #include "Presets.hpp"
 #include "Safety.hpp"
 #include "PatchEdit.hpp"
+#include "ModuleGuide.hpp"
 #include "Telemetry.hpp"
 #include "LabEditor.hpp"
 #include <mutex>
@@ -24,6 +25,10 @@ class Processor final : public juce::AudioProcessor {
  bm::ScopeBuffer scope,rawScope;
  std::atomic<unsigned> scopeSlot{0};
  std::array<std::atomic<uint64_t>,bm::slots> perSlot{};
+ std::array<std::atomic<float>,bm::slots> rawPeak{},rawSpan{};
+ std::array<std::atomic<bool>,bm::slots> rawBad{};
+ std::array<std::array<std::atomic<float>,bm::inputs>,bm::slots> inputPeak{};
+ std::atomic<bool> gateOpen{false};
  bm::Context context;
  std::array<bool,128> held{};
  std::array<unsigned,128> recency{};
@@ -66,6 +71,12 @@ public:
  void redo(){std::lock_guard lock(editMutex);if(history.redo(patch))publishLocked();}
  void mutatePatch(uint32_t seed){edit([seed](auto& p){p=bm::mutate(p,seed);});}
  void loadPreset(unsigned n){edit([n](auto& p){auto next=p.reset+1;p=bm::preset(n);p.reset=next;});}
+ void loadExample(unsigned type){edit([type](auto& p){auto n=p.reset+1;p=bm::example(type);p.reset=n;});}
+ float slotPeak(unsigned i)const noexcept{return rawPeak[i].load(std::memory_order_relaxed);}
+ float slotSpan(unsigned i)const noexcept{return rawSpan[i].load(std::memory_order_relaxed);}
+ bool slotBad(unsigned i)const noexcept{return rawBad[i].load(std::memory_order_relaxed);}
+ float portPeak(unsigned i,unsigned j)const noexcept{return inputPeak[i][j].load(std::memory_order_relaxed);}
+ bool isGateOpen()const noexcept{return gateOpen.load(std::memory_order_relaxed);}
  void resetGraph(){edit([](auto& p){++p.reset;});}
  bool isDrone()const noexcept{return drone.load();}
  void setDrone(bool on)noexcept{drone.store(on);}
@@ -90,11 +101,16 @@ public:
   bm::Patch next;if(mailbox.consume(next)){if(next.reset!=appliedReset){guard.patchChanged();appliedReset=next.reset;}engine.apply(next);}
   auto it=messages.begin();auto end=messages.end();float blockPeak=0;
   const unsigned tap=scopeSlot.load(std::memory_order_relaxed);
+  std::array<double,bm::slots> lo{},hi{},pk{};lo.fill(1e12);hi.fill(-1e12);
+  std::array<bool,bm::slots> bad{};std::array<std::array<float,bm::inputs>,bm::slots> ip{};
   for(int i=0;i<buffer.getNumSamples();++i){
    while(it!=end&&(*it).samplePosition<=i){auto m=*it;midi(m.data,m.numBytes);++it;}
    bool muted=panic.load(std::memory_order_relaxed);
    context.gate=(note>=0||drone.load(std::memory_order_relaxed))?1:0;
    auto a=engine.render(context,muted);
+   for(unsigned j=0;j<bm::slots;++j){double x=engine.value(j);if(std::isfinite(x)){x=std::clamp(x,-1e12,1e12);lo[j]=std::min(lo[j],x);hi[j]=std::max(hi[j],x);pk[j]=std::max(pk[j],std::abs(x));}else bad[j]=true;
+    for(unsigned k=0;k<bm::inputs;++k){double v=engine.inputValue(j,k);ip[j][k]=std::max(ip[j][k],std::isfinite(v)?float(std::min(std::abs(v),1e12)):std::numeric_limits<float>::infinity());}}
+
    double g=guard.gain(context.gate>0,muted);
    scope.push(bm::OutputGuard::sample(a[0],g),bm::OutputGuard::sample(a[1],g));
    // Display transform only: never feeds raw signals to audio output.
@@ -104,7 +120,8 @@ public:
     buffer.setSample(c,i,y);blockPeak=std::max(blockPeak,std::abs(y));
    }
   }
-  for(unsigned i=0;i<bm::slots;++i)perSlot[i].store(engine.slotEvents(i),std::memory_order_relaxed);
+  for(unsigned i=0;i<bm::slots;++i){perSlot[i].store(engine.slotEvents(i),std::memory_order_relaxed);rawPeak[i].store(float(pk[i]),std::memory_order_relaxed);rawSpan[i].store(float(std::max(0.0,hi[i]-lo[i])),std::memory_order_relaxed);rawBad[i].store(bad[i],std::memory_order_relaxed);for(unsigned j=0;j<bm::inputs;++j)inputPeak[i][j].store(ip[i][j],std::memory_order_relaxed);}
+  gateOpen.store(context.gate>0,std::memory_order_relaxed);
   meter.store(blockPeak,std::memory_order_relaxed);eventCount.store(engine.events(),std::memory_order_relaxed);messages.clear();
  }
  bool hasEditor()const override{return true;}

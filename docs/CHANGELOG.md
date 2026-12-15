@@ -1,4 +1,6 @@
 # Development log
+## 2026-12-15 — 0.6 patch observability
+Owner reports module swaps often go silent, patch relevance difficult to see and new UI needed. Added metadata for all modules, category menus, output-path reachability, matrix focus, graph/inspector, block telemetry and undoable module example patches. Kept existing factory bank, schema and safety chain. 0.5 CI succeeded; 0.6 verification pending.
 ## 2026-12-15 — 0.5 dynamic routing
 Added per-route audio-rate gain modulation from signal or exception outputs, explicit previous-sample timing, zero-base active routes, route inspector and schema 3 migration. Added eight modules and 18 factory patches, preserving previous 22 patch definitions. Updated mutation and regression tests. 0.4 CI succeeded; 0.5 verification pending.
 ## 2026-12-15 — 0.4 test lab

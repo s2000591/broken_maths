@@ -14,3 +14,5 @@
 - After 0.4: route modulation via explicit modulation source, typed event categories, stable per-port/parameter IDs and richer module state, graph cable visualization with selection, patch mutation strength and history labels, scope trigger/zoom and event timeline. Consider staged graph transitions and producer-side compilation for larger graphs.
 
 - After 0.5: multiple modulation sources, route modulation transforms (rectify, threshold, hold), independent route smoothing, graph visualization and dependency diagnostics, richer exception categories, searchable preset/module browser and patch families.
+
+- UI redesign: see UI_DIRECTION.md. Prioritize intelligibility and patch exploration over adding modules. Compare a node-canvas approach with a compact instrument rack plus inspector before committing to visual style.
