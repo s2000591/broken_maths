@@ -1,4 +1,5 @@
 #include "Presets.hpp"
+#include "Safety.hpp"
 #include <catch2/catch_test_macros.hpp>
 #include <random>
 TEST_CASE("Nonfinite policy and event port"){
@@ -26,4 +27,20 @@ TEST_CASE("Random graphs remain bounded"){
 }
 TEST_CASE("Mailbox delivers latest coherent patch"){
  bm::Mailbox m;bm::Patch a,b;a.left=2;a.right=3;m.publish(a);a.left=4;a.right=5;m.publish(a);REQUIRE(m.consume(b));REQUIRE(b.left==4);REQUIRE(b.right==5);REQUIRE_FALSE(m.consume(b));
+}
+
+TEST_CASE("Startup waits for first gate, ramps five seconds, panic rearms"){
+ bm::OutputGuard g;g.prepare(48000);
+ for(int i=0;i<480000;++i)REQUIRE(g.gain(false,false)==0);
+ REQUIRE(g.gain(true,false)==0);
+ for(int i=1;i<120000;++i)g.gain(true,false);
+ auto mid=g.gain(true,false);REQUIRE(mid>0.499);REQUIRE(mid<0.501);
+ for(int i=120001;i<240001;++i)g.gain(true,false);
+ REQUIRE(g.gain(true,false)>0.999);
+ REQUIRE(g.gain(true,true)==0);REQUIRE(g.gain(true,false)==0);
+ g.patchChanged();REQUIRE(g.gain(true,false)==0);
+ REQUIRE(bm::OutputGuard::sample(bm::nan(),1)==0);
+ REQUIRE(bm::OutputGuard::sample(100,1)==0.25f);
+ REQUIRE(bm::OutputGuard::sample(-100,1)==-0.25f);
+ REQUIRE(bm::OutputGuard::sample(1,0)==0);
 }

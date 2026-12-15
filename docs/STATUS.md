@@ -1,4 +1,6 @@
 # Status — 0.2 test lab
 Implemented: registry of 21 module types, six exception policies, routable exception pulses, eight slots, 256 signed route cells across four port pages, compiled scheduling and delayed feedback, three-buffer patch mailbox, independent stereo outputs, factory bank of ten patches, basic editor, MIDI, Drone, Panic, five-second startup/unmute fade, versioned host XML patch state, safety chain, randomized DSP tests and Windows artifact workflow. External input module exists as future adapter placeholder, silent in instrument. Build and listening verification pending.
 Limitations: no dedicated file preset browser, no host automation, no graph cable view or waveform scope yet, no separate typed Control/Exception ports beyond pulse output, no dynamic ports or polyphony, no effect build, no final visual design or true peak limiter. UI meter is sample peak. Fixed layout, no tested small screen scaling. No license chosen.
-Next: validate CI and audition, add standalone patch import/export, scope, richer event diagnostics, graph edit transitions, concurrency tests and plugin-level safety tests, extend module architecture after listening feedback.
+Next: validate CI and audition, add standalone patch import/export, scope, richer event diagnostics, graph edit transitions, concurrency tests and plugin-level safety integration tests, extend module architecture after listening feedback.
+
+Independent OutputGuard unit tests added; idle startup does not consume the fade.

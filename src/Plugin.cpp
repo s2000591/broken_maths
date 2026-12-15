@@ -1,12 +1,12 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "Presets.hpp"
+#include "Safety.hpp"
 #include <mutex>
 #include <atomic>
 #include <cstdint>
 
 namespace {
 constexpr int schema=1;
-constexpr float ceiling=0.25f;
 const std::array<const char*,6> policies{"Propagate","Zero","Hold","Saturate","Noise","Reset"};
 class Processor final : public juce::AudioProcessor {
  bm::Engine engine;
@@ -22,7 +22,7 @@ class Processor final : public juce::AudioProcessor {
  std::array<unsigned,128> recency{};
  unsigned serial=0;
  int note=-1;
- double fade=0, fadeStep=0, patchFade=0, patchStep=0;
+ bm::OutputGuard guard;
  uint32_t appliedReset=0;
  void publishLocked(){patch=bm::sanitize(patch);mailbox.publish(patch);revision.fetch_add(1,std::memory_order_release);}
  void chooseNote() noexcept {
@@ -61,8 +61,7 @@ public:
  uint64_t events()const noexcept{return eventCount.load();}
  void prepareToPlay(double rate,int)override{
   context={};context.rate=std::isfinite(rate)&&rate>0?rate:48000;
-  held.fill(false);recency.fill(0);serial=0;note=-1;fade=0;patchFade=0;
-  fadeStep=1/(5*context.rate);patchStep=1/(0.25*context.rate);
+  held.fill(false);recency.fill(0);serial=0;note=-1;guard.prepare(context.rate);
   auto p=snapshot();engine={};engine.apply(p);appliedReset=p.reset;
   meter.store(0);eventCount.store(0);
  }
@@ -70,23 +69,18 @@ public:
  bool isBusesLayoutSupported(const BusesLayout& l)const override{return l.getMainInputChannelSet().isDisabled()&&l.getMainOutputChannelSet()==juce::AudioChannelSet::stereo();}
  void processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer& messages)override{
   juce::ScopedNoDenormals noDenormals;
-  bm::Patch next;if(mailbox.consume(next)){if(next.reset!=appliedReset){patchFade=0;appliedReset=next.reset;}engine.apply(next);}
+  bm::Patch next;if(mailbox.consume(next)){if(next.reset!=appliedReset){guard.patchChanged();appliedReset=next.reset;}engine.apply(next);}
   auto it=messages.begin();auto end=messages.end();float blockPeak=0;
   for(int i=0;i<buffer.getNumSamples();++i){
    while(it!=end&&(*it).samplePosition<=i){auto m=*it;midi(m.data,m.numBytes);++it;}
    bool muted=panic.load(std::memory_order_relaxed);
    context.gate=(note>=0||drone.load(std::memory_order_relaxed))?1:0;
    auto a=engine.render(context,muted);
-   if(muted)fade=0;
-   // Final, independent startup/unmute fade and hard finite ceiling.
-   double g=fade*patchFade;
+   double g=guard.gain(context.gate>0,muted);
    for(int c=0;c<buffer.getNumChannels();++c){
-    double x=a[unsigned(c)&1]*g;
-    float y=muted||!std::isfinite(x)?0:static_cast<float>(std::clamp(x,-double(ceiling),double(ceiling)));
+    float y=bm::OutputGuard::sample(a[unsigned(c)&1],g);
     buffer.setSample(c,i,y);blockPeak=std::max(blockPeak,std::abs(y));
    }
-   if(!muted)fade=std::min(1.0,fade+fadeStep);
-   patchFade=std::min(1.0,patchFade+patchStep);
   }
   meter.store(blockPeak,std::memory_order_relaxed);eventCount.store(engine.events(),std::memory_order_relaxed);messages.clear();
  }
