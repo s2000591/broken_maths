@@ -1,18 +1,29 @@
-#include "Core.hpp"
+#include "Presets.hpp"
 #include <catch2/catch_test_macros.hpp>
-#include <limits>
-TEST_CASE("Invalid values can propagate but never escape host guard"){
- bm::Module m; m.kind=bm::Kind::divide;
- REQUIRE(std::isinf(m.tick(1,0,48000)));
- REQUIRE(m.events==1);
- REQUIRE(bm::Graph::safe(m.previous)==0);
- m.policy=bm::Policy::zero;
- REQUIRE(m.tick(0,0,48000)==0);
+#include <random>
+TEST_CASE("Nonfinite policy and event port"){
+ bm::State s;auto m=bm::make("divide");bm::Context c;
+ auto v=bm::tick(s,m,{1,0},c);REQUIRE(std::isinf(v[0]));REQUIRE(v[1]==1);
+ m.policy=bm::Policy::zero;v=bm::tick(s,m,{0,0},c);REQUIRE(v[0]==0);REQUIRE(s.events==2);
+ m.policy=bm::Policy::hold;bm::tick(s,m,{3,1},c);REQUIRE(bm::tick(s,m,{1,0},c)[0]==3);
 }
-TEST_CASE("Weighted fan-in and feedback use previous sample"){
- bm::Graph g; g.modules[0].parameter=2; g.modules[1].kind=bm::Kind::add;
- g.routes[0]={0,1,0,2,true};g.routes[1]={1,1,1,1,true};
- g.tick(); REQUIRE(g.outputs[1]==0);
- g.tick(); REQUIRE(g.outputs[1]==4);
- g.tick(); REQUIRE(g.outputs[1]==8);
+TEST_CASE("Graph schedules feedforward before destination and delays self feedback"){
+ bm::Patch p;p.modules[7]=bm::make("constant");p.modules[7].params.p=2;p.modules[1]=bm::make("add");p.connect(7,0,1,0,2);p.connect(1,0,1,1);
+ bm::Engine e;e.apply(p);e.tick({});REQUIRE(e.value(1)==4);e.tick({});REQUIRE(e.value(1)==8);
+}
+TEST_CASE("All presets finite and audible at host boundary"){
+ for(unsigned n=0;n<bm::names.size();++n)for(double rate:{44100.,48000.,96000.}){
+  bm::Engine e;e.apply(bm::preset(n));bm::Context c;c.rate=rate;c.gate=1;double peak=0;
+  for(int j=0;j<12000;++j){auto a=e.render(c);for(float x:a){REQUIRE(std::isfinite(x));REQUIRE(std::abs(x)<=0.5f);peak=std::max(peak,double(std::abs(x)));}}
+  INFO(bm::names[n]);REQUIRE(peak>0.0001);
+ }
+}
+TEST_CASE("Random graphs remain bounded"){
+ std::mt19937 rng(71);bm::Context c;c.gate=1;
+ for(int k=0;k<100;++k){bm::Patch p;for(auto& m:p.modules){m=bm::make(bm::registry[rng()%bm::registry.size()].id);m.policy=static_cast<bm::Policy>(rng()%unsigned(bm::Policy::count));}
+ for(int i=0;i<50;++i)p.connect(rng()%bm::slots,rng()%bm::outputs,rng()%bm::slots,rng()%bm::inputs,double(int(rng()%17)-8));
+ bm::Engine e;e.apply(p);for(int i=0;i<200;++i)for(float x:e.render(c)){REQUIRE(std::isfinite(x));REQUIRE(std::abs(x)<=0.5f);}}
+}
+TEST_CASE("Mailbox delivers latest coherent patch"){
+ bm::Mailbox m;bm::Patch a,b;a.left=2;a.right=3;m.publish(a);a.left=4;a.right=5;m.publish(a);REQUIRE(m.consume(b));REQUIRE(b.left==4);REQUIRE(b.right==5);REQUIRE_FALSE(m.consume(b));
 }

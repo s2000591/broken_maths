@@ -1,5 +1,5 @@
 name: Windows prototype
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -10,3 +10,11 @@ jobs:
       - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release --parallel 2
       - run: ctest --test-dir build -C Release --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Broken-Mathematics-Windows-x64
+          path: |
+            build/BrokenMathematics_artefacts/Release/Standalone/
+            build/BrokenMathematics_artefacts/Release/VST3/
+          if-no-files-found: error
+          retention-days: 7
