@@ -25,6 +25,7 @@ inline Patch mutate(Patch p,uint32_t seed,double amount=0.08) {
   v+=d(rng)*amount*scale;
  }}
  for(auto& g:p.gains)if(g!=0)g*=1+d(rng)*amount;
+ for(auto& m:p.modulation)if(m.depth!=0)m.depth*=1+d(rng)*amount;
  ++p.reset;return sanitize(p);
 }
 }

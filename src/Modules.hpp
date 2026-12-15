@@ -96,7 +96,38 @@ inline const std::array registry{
   s.z+=std::clamp(p.q/c.rate,0.0,1.0);if(s.z>=1){s.z-=1;
    s.y=s.y+(p.p+a[0])*std::sin(s.x)+a[1];s.x=std::remainder(s.x+s.y+p.r+a[2],2*std::numbers::pi);
   }return std::sin(s.x+p.s*a[3]);
- },"K mod","Momentum",{"Drift",-3,3,0},{"Phase gain",0,8,1},"Angle","Phase",4}
+ },"K mod","Momentum",{"Drift",-3,3,0},{"Phase gain",0,8,1},"Angle","Phase",4},
+ Descriptor{"rossler","Rossler Flow",{"A",0,1,0.2},{"B",0,2,0.2},[](State& s,In a,Params p,const Context& c) noexcept{
+  double dt=std::clamp(p.s/c.rate,0.0,0.02),x=s.x,y=s.y,z=s.z;
+  s.x=x+dt*(-y-z+a[3]);s.y=y+dt*(x+(p.p+a[0])*y);s.z=z+dt*(p.q+a[1]+z*(x-p.r-a[2]));return s.x/12;
+ },"A mod","B mod",{"C",1,15,5.7},{"Speed",1,480,100},"C mod","Force",4},
+ Descriptor{"duffing","Duffing Resonator",{"Damping",0,2,0.2},{"Drive",0,4,0.3},[](State& s,In a,Params p,const Context& c) noexcept{
+  double dt=std::clamp(p.s/c.rate,0.0,0.01);s.z=phase(s.z+(p.r+a[2])/c.rate);
+  s.y+=dt*(s.x-s.x*s.x*s.x-(p.p+a[0])*s.y+(p.q+a[1])*std::cos(2*std::numbers::pi*s.z)+a[3]);s.x+=dt*s.y;return s.x;
+ },"Damping","Drive",{"Drive Hz",0,2000,22},{"Speed",1,480,160},"Frequency mod","Force",4},
+ Descriptor{"complex","Complex Iteration",{"Real C",-2,2,-0.72},{"Imag C",-2,2,0.19},[](State& s,In a,Params p,const Context& c) noexcept{
+  s.z+=std::clamp(p.s/c.rate,0.0,1.0);if(s.z>=1){s.z-=1;double x=s.x,y=s.y;s.x=x*x-y*y+p.p+a[0];s.y=2*x*y+p.q+a[1];
+  if(std::hypot(s.x,s.y)>p.r){s.x=a[2];s.y=a[3];}}return s.x;
+ },"Real mod","Imag mod",{"Escape radius",1,8,2},{"Clock Hz",1,24000,3000},"Reset real","Reset imag",4},
+ Descriptor{"euclid","Euclidean Clock",{"Steps",1,32,13},{"Hits",0,32,5},[](State& s,In a,Params p,const Context&) noexcept{
+  if(!std::isfinite(a[0])||!std::isfinite(a[1])||!std::isfinite(a[2])||!std::isfinite(a[3]))return nan();
+  unsigned n=unsigned(std::clamp(std::round(p.p+a[2]),1.0,32.0)),k=unsigned(std::clamp(std::round(p.q+a[3]),0.0,double(n)));
+  if(a[1]>0)s.z=0;
+  bool edge=a[0]>0&&s.y<=0;s.y=a[0];if(!edge)return 0.0;
+  unsigned pos=(unsigned(s.z)+unsigned(std::round(p.r)))%n;s.z=double((unsigned(s.z)+1)%n);return ((pos*k)%n<k)?p.s:0.0;
+ },"Clock","Reset",{"Rotation",0,31,0},{"Pulse",0,4,1},"Steps mod","Hits mod",4},
+ Descriptor{"switch4","Signal Selector",{"Select",0,2,0},{"Threshold",-4,4,0},[](State&,In a,Params p,const Context&) noexcept{
+  double index=p.p+(a[3]>p.q?p.r:0);if(!std::isfinite(index))return nan();return a[unsigned(std::clamp(std::round(index),0.0,2.0))]*p.s;
+ },"Signal A","Signal B",{"Switch offset",-2,2,1},{"Gain",-4,4,1},"Signal C","Control",4},
+ Descriptor{"deadzone","Dead Zone",{"Width",0,4,0.2},{"Drive",0,16,2},[](State&,In a,Params p,const Context&) noexcept{
+  double x=(a[0]+a[2])*p.q,w=std::abs(p.p+a[1]);return std::copysign(std::pow(std::max(std::abs(x)-w,0.0),p.r),x)*p.s+a[3];
+ },"Signal","Width mod",{"Exponent",0.1,4,1},{"Gain",0,4,1},"Bias","Offset",4},
+ Descriptor{"faultgate","Fault Gate",{"Threshold",0,1,0.5},{"Fault value",-4,4,0},[](State&,In a,Params p,const Context&) noexcept{
+  if(a[1]+a[3]>p.p)return p.r>0.5?std::numeric_limits<double>::infinity():nan();return a[0]*p.s+a[2]+p.q;
+ },"Signal","Fault trigger",{"Inf mode",0,1,0},{"Gain",-4,4,1},"Bias","Trigger mod",4},
+ Descriptor{"reciprocal","Reciprocal Oscillator",{"Frequency",0,16000,220},{"Curvature",-8,8,0.5},[](State& s,In a,Params p,const Context& c) noexcept{
+  s.x=phase(s.x+(p.p+a[0])/c.rate);double t=2*s.x-1;return p.s*std::sin((p.q+a[1])/(t+p.r+a[2])+a[3]);
+ },"Frequency mod","Curvature",{"Bias",-2,2,0},{"Scale",0,4,1},"Denominator mod","Phase",4}
 };
 inline unsigned kind(std::string_view id) noexcept {for(unsigned i=0;i<registry.size();++i)if(id==registry[i].id)return i;return 0;}
 struct ModuleConfig {unsigned type=0;Policy policy=Policy::propagate;Params params{};};

@@ -4,14 +4,21 @@
 namespace bm {
 constexpr unsigned slots=8;
 constexpr unsigned routeCount=slots*slots*inputs*outputs;
+struct RouteMod {unsigned slot=0,port=0;double depth=0;};
 struct Patch {
  std::array<ModuleConfig,slots> modules{};
  std::array<double,routeCount> gains{};
+ std::array<RouteMod,routeCount> modulation{};
  unsigned left=0,right=0;
  double master=0.12;
  uint32_t reset=0;
  static constexpr unsigned index(unsigned from,unsigned out,unsigned to,unsigned in) noexcept{return (((to*inputs+in)*slots+from)*outputs+out);}
  void connect(unsigned from,unsigned out,unsigned to,unsigned in,double gain=1) noexcept {if(from<slots&&out<outputs&&to<slots&&in<inputs)gains[index(from,out,to,in)]=gain;}
+ bool active(unsigned i)const noexcept {return gains[i]!=0||modulation[i].depth!=0;}
+ void modulate(unsigned from,unsigned out,unsigned to,unsigned in,unsigned source,unsigned port,double depth) noexcept {
+  if(from<slots&&out<outputs&&to<slots&&in<inputs&&source<slots&&port<outputs)modulation[index(from,out,to,in)]={source,port,depth};
+ }
+ void disconnect(unsigned from,unsigned out,unsigned to,unsigned in) noexcept {if(from<slots&&out<outputs&&to<slots&&in<inputs){auto i=index(from,out,to,in);gains[i]=0;modulation[i]={};}}
  // Schema 1 stored flat indices with two destination inputs.
  static constexpr unsigned legacyIndex(unsigned old) noexcept {
   unsigned out=old%2;old/=2;unsigned from=old%8;old/=8;unsigned in=old%2;unsigned to=old/2;
@@ -25,7 +32,8 @@ inline Patch sanitize(Patch p) noexcept {
  auto clamp=[](double x,Param a){return std::isfinite(x)?std::clamp(x,a.min,a.max):a.def;};
  for(unsigned i=0;i<parameterCapacity;++i)m.params.at(i)=clamp(m.params.at(i),d.parameter(i));}
  for(auto& g:p.gains)g=std::isfinite(g)?std::clamp(g,-8.0,8.0):0;
- for(unsigned t=0;t<slots;++t)for(unsigned i=registry[p.modules[t].type].inputCount;i<inputs;++i)for(unsigned f=0;f<slots;++f)for(unsigned o=0;o<outputs;++o)p.gains[Patch::index(f,o,t,i)]=0;
+ for(auto& m:p.modulation){if(m.slot>=slots||m.port>=outputs||!std::isfinite(m.depth))m={};else m.depth=std::clamp(m.depth,-8.0,8.0);}
+ for(unsigned t=0;t<slots;++t)for(unsigned i=registry[p.modules[t].type].inputCount;i<inputs;++i)for(unsigned f=0;f<slots;++f)for(unsigned o=0;o<outputs;++o)p.disconnect(f,o,t,i);
  p.left=std::min(p.left,slots-1);p.right=std::min(p.right,slots-1);
  p.master=std::isfinite(p.master)?std::clamp(p.master,0.0,0.5):0;
  return p;
@@ -42,7 +50,7 @@ public:
  front=middle.exchange(front,std::memory_order_acq_rel)&3u;p=data[front];return true;}
 };
 static_assert(std::atomic<unsigned>::is_always_lock_free);
-struct Edge {unsigned from,out,in; double gain; bool delayed;};
+struct Edge {unsigned from,out,in; double gain; bool delayed; RouteMod mod;};
 class Engine {
  Patch patch{};
  std::array<State,slots> state{};
@@ -64,7 +72,7 @@ class Engine {
     bool blocked=false;
     for(unsigned f=0;f<slots;++f)if(f!=t&&!done[f])
      for(unsigned o=0;o<outputs;++o)for(unsigned i=0;i<inputs;++i)
-      blocked|=patch.gains[Patch::index(f,o,t,i)]!=0;
+      blocked|=patch.active(Patch::index(f,o,t,i));
     if(!blocked){pick=t;break;}
    }
    if(pick==slots)pick=fallback;
@@ -73,8 +81,8 @@ class Engine {
   counts.fill(0);
   for(unsigned t=0;t<slots;++t)for(unsigned i=0;i<inputs;++i)
    for(unsigned f=0;f<slots;++f)for(unsigned o=0;o<outputs;++o){
-    double g=patch.gains[Patch::index(f,o,t,i)];
-    if(g!=0)edges[t][counts[t]++]={f,o,i,g,rank[f]>=rank[t]};
+    auto idx=Patch::index(f,o,t,i);
+    if(patch.active(idx))edges[t][counts[t]++]={f,o,i,patch.gains[idx],rank[f]>=rank[t],patch.modulation[idx]};
    }
  }
 public:
@@ -86,7 +94,9 @@ public:
  }
  void tick(const Context& c) noexcept {
   previous=values;
-  for(auto t:order){In a{};for(unsigned n=0;n<counts[t];++n){const auto& e=edges[t][n];a[e.in]+=(e.delayed?previous:values)[e.from][e.out]*e.gain;}
+  for(auto t:order){In a{};for(unsigned n=0;n<counts[t];++n){const auto& e=edges[t][n];double g=e.gain;
+    if(e.mod.depth!=0){g+=e.mod.depth*previous[e.mod.slot][e.mod.port];if(std::isfinite(g))g=std::clamp(g,-8.0,8.0);}
+    if(g!=0)a[e.in]+=(e.delayed?previous:values)[e.from][e.out]*g;}
    values[t]=bm::tick(state[t],patch.modules[t],a,c);}
  }
  double value(unsigned slot,unsigned port=0)const noexcept{return values[slot][port];}

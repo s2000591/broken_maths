@@ -79,3 +79,17 @@ TEST_CASE("Mutation deterministic, preserves topology and master, reversible"){
  for(unsigned i=0;i<bm::routeCount;++i)REQUIRE((a.gains[i]==0)==(p.gains[i]==0));
  bm::History h;h.record(p);REQUIRE(h.undo(a));REQUIRE(a.gains==p.gains);REQUIRE(h.redo(a));REQUIRE(a.gains==b.gains);
 }
+
+TEST_CASE("Route modulation is previous-sample and zero base is active"){
+ bm::Patch p;p.modules[0]=bm::make("constant");p.modules[0].params.p=2;p.modules[1]=bm::make("constant");p.modules[1].params.p=0.5;p.modules[2]=bm::make("add");
+ p.modulate(0,0,2,0,1,0,2);bm::Engine e;e.apply(p);e.tick({});REQUIRE(e.value(2)==0);e.tick({});REQUIRE(e.value(2)==2);
+ p.disconnect(0,0,2,0);e.apply(p);e.tick({});REQUIRE(e.value(2)==0);
+}
+TEST_CASE("Exception pulse can switch a route without a base gain"){
+ bm::Patch p;p.modules[0]=bm::make("constant");p.modules[0].params.p=1;p.modules[1]=bm::make("divide");p.modules[1].policy=bm::Policy::zero;p.modules[2]=bm::make("add");
+ p.modulate(0,0,2,0,1,1,0.5);bm::Engine e;e.apply(p);e.tick({});REQUIRE(e.value(2)==0);e.tick({});REQUIRE(e.value(2)==0.5);
+}
+TEST_CASE("Modulation invalid source and narrow ports sanitized"){
+ bm::Patch p;p.modulation[0]={99,0,1};p.modules[1]=bm::make("add");p.modulate(0,0,1,3,0,0,1);
+ p=bm::sanitize(p);REQUIRE(p.modulation[0].depth==0);REQUIRE_FALSE(p.active(bm::Patch::index(0,0,1,3)));
+}

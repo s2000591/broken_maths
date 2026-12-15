@@ -9,7 +9,7 @@
 #include <cstdint>
 
 namespace {
-constexpr int schema=2;
+constexpr int schema=3;
 class Processor final : public juce::AudioProcessor {
  bm::Engine engine;
  bm::Mailbox mailbox;
@@ -114,20 +114,20 @@ public:
   x.setAttribute("left",int(p.left));x.setAttribute("right",int(p.right));x.setAttribute("master",p.master);
   // Drone and panic intentionally not restored: opening a session should not enable unattended audio.
   for(unsigned i=0;i<bm::slots;++i){auto* m=x.createNewChildElement("Module");m->setAttribute("slot",int(i));m->setAttribute("type",bm::registry[p.modules[i].type].id);m->setAttribute("policy",int(p.modules[i].policy));m->setAttribute("p",p.modules[i].params.p);m->setAttribute("q",p.modules[i].params.q);m->setAttribute("r",p.modules[i].params.r);m->setAttribute("s",p.modules[i].params.s);}
-  for(unsigned i=0;i<bm::routeCount;++i)if(p.gains[i]!=0){auto* r=x.createNewChildElement("Route");r->setAttribute("index",int(i));r->setAttribute("gain",p.gains[i]);}
+  for(unsigned i=0;i<bm::routeCount;++i)if(p.active(i)){auto* r=x.createNewChildElement("Route");r->setAttribute("index",int(i));r->setAttribute("gain",p.gains[i]);const auto& m=p.modulation[i];r->setAttribute("modSlot",int(m.slot));r->setAttribute("modPort",int(m.port));r->setAttribute("depth",m.depth);}
   copyXmlToBinary(x,b);
  }
  void setStateInformation(const void* data,int bytes)override{restorePatch(data,bytes,true);}
  bool restorePatch(const void* data,int bytes,bool host){
   if(bytes<=0||bytes>1024*1024)return false;
   auto x=getXmlFromBinary(data,bytes);if(!x||!x->hasTagName("BrokenMathematics"))return false;
-  int fileSchema=x->getIntAttribute("schema");if(fileSchema!=1&&fileSchema!=schema)return false;
+  int fileSchema=x->getIntAttribute("schema");if(fileSchema<1||fileSchema>schema)return false;
   bm::Patch p;for(auto& m:p.modules)m=bm::make("constant");
   p.left=unsigned(x->getIntAttribute("left"));p.right=unsigned(x->getIntAttribute("right"));p.master=x->getDoubleAttribute("master",0.12);
   for(auto* child=x->getFirstChildElement();child;child=child->getNextElement()){
    if(child->hasTagName("Module")){int i=child->getIntAttribute("slot",-1);if(i<0||i>=int(bm::slots))continue;
     auto id=child->getStringAttribute("type").toStdString();if(id!=bm::registry[bm::kind(id)].id)return false;auto m=bm::make(id);m.policy=static_cast<bm::Policy>(child->getIntAttribute("policy"));m.params={child->getDoubleAttribute("p",m.params.p),child->getDoubleAttribute("q",m.params.q),child->getDoubleAttribute("r",m.params.r),child->getDoubleAttribute("s",m.params.s)};p.modules[unsigned(i)]=m;
-   }else if(child->hasTagName("Route")){int i=child->getIntAttribute("index",-1);if(i>=0&&i<(fileSchema==1?256:int(bm::routeCount)))p.gains[fileSchema==1?bm::Patch::legacyIndex(unsigned(i)):unsigned(i)]=child->getDoubleAttribute("gain");}
+   }else if(child->hasTagName("Route")){int i=child->getIntAttribute("index",-1);if(i>=0&&i<(fileSchema==1?256:int(bm::routeCount))){auto idx=fileSchema==1?bm::Patch::legacyIndex(unsigned(i)):unsigned(i);p.gains[idx]=child->getDoubleAttribute("gain");if(fileSchema>=3)p.modulation[idx]={unsigned(child->getIntAttribute("modSlot")),unsigned(child->getIntAttribute("modPort")),child->getDoubleAttribute("depth")};}}
   }
   if(host){drone.store(false);std::lock_guard lock(editMutex);history.clear();gesture=false;gestureRecorded=false;p.reset=patch.reset+1;patch=p;publishLocked();}
   else edit([&](auto& old){p.reset=old.reset+1;old=p;});return true;

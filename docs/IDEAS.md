@@ -12,3 +12,5 @@
 - Architecture: per-descriptor stable parameter and port IDs; migrate schema 1; separate compile plan from mutable runtime, preserve state across graph edits and smooth route changes. Consider a UI-independent patch codec.
 
 - After 0.4: route modulation via explicit modulation source, typed event categories, stable per-port/parameter IDs and richer module state, graph cable visualization with selection, patch mutation strength and history labels, scope trigger/zoom and event timeline. Consider staged graph transitions and producer-side compilation for larger graphs.
+
+- After 0.5: multiple modulation sources, route modulation transforms (rectify, threshold, hold), independent route smoothing, graph visualization and dependency diagnostics, richer exception categories, searchable preset/module browser and patch families.

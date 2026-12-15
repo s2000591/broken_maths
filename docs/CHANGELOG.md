@@ -1,4 +1,6 @@
 # Development log
+## 2026-12-15 — 0.5 dynamic routing
+Added per-route audio-rate gain modulation from signal or exception outputs, explicit previous-sample timing, zero-base active routes, route inspector and schema 3 migration. Added eight modules and 18 factory patches, preserving previous 22 patch definitions. Updated mutation and regression tests. 0.4 CI succeeded; 0.5 verification pending.
 ## 2026-12-15 — 0.4 test lab
 Expanded descriptor capacity to four inputs and four parameters, with schema 1 migration and existing presets retained. Added six modules, six factory patches, undo/redo, bounded mutation, internal scope selection and active-route overview. Added regression tests and build identity metadata to standalone package. 0.3 CI succeeded; 0.4 verification pending.
 ## 2026-12-15 — 0.3 test lab
